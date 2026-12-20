@@ -713,6 +713,12 @@
 }
 
 @media (max-width: 820px) {
+    .desktop-calendar-month-toolbar, .desktop-calendar-month-actions {
+        flex-wrap: wrap;
+    }
+    .desktop-calendar-month-title {
+        min-width: max-content;
+    }
     .desktop-calendar-month-title h1 {
         font-size: 18px;
     }
