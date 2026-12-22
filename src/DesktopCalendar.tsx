@@ -122,6 +122,7 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     const [date, setDate] = useState(localToday)
     const [selectedDate, setSelectedDate] = useState(localToday)
     const [quickTitle, setQuickTitle] = useState('')
+    const [todayOnly, setTodayOnly] = useState(false)
     const [completedVisible, setCompletedVisible] = useState(false)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
@@ -318,10 +319,20 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
         }
         return groups
     }, [snapshot?.todos])
-    const allTodos = snapshot?.todos ?? []
-    const visibleTodos = useMemo(() => (snapshot?.todos ?? [])
-        .filter(todo => completedVisible || !todo.completed)
-        .sort(compareSidebarTodos), [snapshot?.todos, completedVisible])
+    const {visibleTodos, remaining} = useMemo(() => {
+        const scoped = (snapshot?.todos ?? []).filter(todo => !todayOnly || todo.dueDate === today)
+        const pendingTodos = scoped.filter(todo => !todo.completed)
+        return {
+            visibleTodos: (completedVisible ? scoped : pendingTodos).sort(compareSidebarTodos),
+            remaining: pendingTodos.length
+        }
+    }, [snapshot?.todos, todayOnly, today, completedVisible])
+
+    function changeTodoScope(onlyToday: boolean) {
+        if (onlyToday === todayOnly) return
+        setAssigning(null)
+        setTodayOnly(onlyToday)
+    }
 
     function navigate(amount: number) {
         const next = shiftCalendarDate(date, 'month', amount)
@@ -363,10 +374,10 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
     }
 
     function addTodo() {
-        if (!canEdit || !accountKey || !quickTitle.trim()) return
+        if (!canEdit || !accountKey || !snapshot || !quickTitle.trim()) return
         void run(() => api.saveTodo(accountKey, {
-            title: quickTitle.trim(), notes: '', dueDate: '', dueTime: '23:59',
-            reminderMinutes: snapshot!.todoReminder, completed: false
+            title: quickTitle.trim(), notes: '', dueDate: todayOnly ? localToday() : '', dueTime: '23:59',
+            reminderMinutes: snapshot.todoReminder, completed: false
         }), () => setQuickTitle(''))
     }
 
@@ -499,13 +510,19 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
         <div className="desktop-calendar-layout">
             <aside className="desktop-calendar-todos">
                 <div className="desktop-calendar-sidebar-heading">
-                    <div><span className="desktop-calendar-overline">待办清单</span><h2>待办 <span>{allTodos.filter(todo => !todo.completed).length}</span></h2></div>
+                    <h2>待办 <span>{remaining}</span></h2>
                     {!locked && <button type="button" className="desktop-calendar-icon" title="显示或隐藏已完成待办"
                         aria-label="显示已完成待办" aria-pressed={completedVisible}
                         onClick={() => setCompletedVisible(value => !value)}><Icon name={completedVisible ? 'eye' : 'eye-off'}/></button>}
                 </div>
+                <div className="desktop-calendar-scope" role="group" aria-label="待办显示范围">
+                    <button type="button" className="desktop-calendar-button" disabled={locked}
+                        aria-pressed={!todayOnly} onClick={() => {changeTodoScope(false)}}>全部待办</button>
+                    <button type="button" className="desktop-calendar-button" disabled={locked}
+                        aria-pressed={todayOnly} onClick={() => {changeTodoScope(true)}}>今日待办</button>
+                </div>
                 {!locked && <div className="desktop-calendar-quick">
-                    <input placeholder="添加待办事项…" aria-label="新增待办名称" value={quickTitle} maxLength={200}
+                    <input placeholder={todayOnly ? '添加今日待办…' : '添加待办事项…'} aria-label="新增待办名称" value={quickTitle} maxLength={200}
                         disabled={!canEdit} onChange={event => setQuickTitle(event.target.value)}
                         onKeyDown={event => {if (event.key === 'Enter') addTodo()}}/>
                     <button type="button" className="desktop-calendar-icon" title="添加待办" aria-label="添加待办"
@@ -513,7 +530,9 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
                 </div>}
                 <div className="desktop-calendar-task-list">
                     {!accountKey && <p className="desktop-calendar-muted">{snapshot ? '请先在 FduNav 主窗口登录。' : '正在读取待办…'}</p>}
-                    {!!accountKey && !visibleTodos.length && <p className="desktop-calendar-muted">暂无待办</p>}
+                    {!!accountKey && !visibleTodos.length && <p className="desktop-calendar-muted">
+                        {todayOnly ? '今日暂无待办' : '暂无待办'}
+                    </p>}
                     {visibleTodos.map(todo => <article key={todo.id}
                         className={`desktop-calendar-task ${todo.completed ? 'is-completed' : ''} ${assigning === todo.id ? 'is-assigning' : ''}`}
                         draggable={canEdit && !todo.completed} onDragStart={event => dragStart(event, todo)}
