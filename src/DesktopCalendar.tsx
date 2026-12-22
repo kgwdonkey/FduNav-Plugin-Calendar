@@ -15,6 +15,15 @@ import './desktop-calendar.css'
 
 const todoMime = 'application/x-fdunav-todo'
 
+function compareSidebarTodos(a: Todo, b: Todo): number {
+    if (a.completed !== b.completed) return a.completed ? 1 : -1
+    if (!a.dueDate && b.dueDate) return 1
+    if (a.dueDate && !b.dueDate) return -1
+    if (a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate)
+    if (a.dueDate && a.dueTime !== b.dueTime) return a.dueTime.localeCompare(b.dueTime)
+    return a.createdAt.localeCompare(b.createdAt)
+}
+
 // 宿主或插件桥可能在重载后不再应答，任何请求都必须有可见的结局，不能让按钮静默失效。
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
@@ -310,9 +319,9 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
         return groups
     }, [snapshot?.todos])
     const allTodos = snapshot?.todos ?? []
-    const visibleTodos = allTodos.filter(todo => completedVisible || !todo.completed)
-        .sort((a, b) => Number(a.completed) - Number(b.completed) ||
-            (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || a.createdAt.localeCompare(b.createdAt))
+    const visibleTodos = useMemo(() => (snapshot?.todos ?? [])
+        .filter(todo => completedVisible || !todo.completed)
+        .sort(compareSidebarTodos), [snapshot?.todos, completedVisible])
 
     function navigate(amount: number) {
         const next = shiftCalendarDate(date, 'month', amount)
