@@ -166,8 +166,8 @@ export function DesktopCalendar({api}: {api: DesktopCalendarAPI}) {
 
     useEffect(() => {
         mounted.current = true
+        const unsubscribe = api.onChanged(() => { void refresh() })
         void refresh()
-        const unsubscribe = api.onChanged(() => void refresh())
         const timer = window.setInterval(() => void refresh(), 5000)
         return () => {
             mounted.current = false

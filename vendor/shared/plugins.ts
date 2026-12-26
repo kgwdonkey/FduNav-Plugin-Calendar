@@ -18,27 +18,27 @@ import type {SourcesAPI} from './sources'
 import type {TimetableAPI} from './timetable'
 import type {TodosAPI} from './todos'
 import type {WeatherAPI} from './weather'
-import type {PluginWidget, WidgetState} from './plugin-widgets'
+import type {PluginWidget, WidgetNavigateEvent, WidgetState} from './plugin-widgets'
 
-export const pluginApiVersion = 1
+export const pluginApiVersion = 2
 export const pluginScheme = 'fdunav-plugin'
 
 export interface PluginServices {
     accounts: AccountAPI
-    appInfo: AppInfoAPI
+    app: AppInfoAPI & import('./app-info').AppUpdatesAPI
     calendar: CalendarAPI
     campusCard: CampusCardAPI
     chat: ChatAPI
     dailyReport: DailyAPI
     generalSettings: GeneralSettingsAPI
     library: LibraryAPI
-    llm: LlmAPI
+    llm: LlmAPI & import('./llm').LlmProfilesAPI
     mail: MailAPI
     memory: MemoryAPI
     messagePreferences: MessagePreferencesAPI
     notices: NoticesAPI
     notificationSettings: NotificationSettingsAPI
-    plugins: PluginManagerAPI
+    plugins: PluginManagerAPI & PluginUpdatesAPI
     research: ResearchAPI
     tasks: PluginTasksAPI
     sources: SourcesAPI
@@ -47,66 +47,29 @@ export interface PluginServices {
     weather: WeatherAPI
 }
 
-export type PluginPermission = keyof PluginServices | 'widgets' | 'llmGenerate'
-
-export const pluginPermissions: Record<PluginPermission, string> = {
-    accounts: '账号状态与主题',
-    appInfo: '应用信息',
-    calendar: '日历',
-    campusCard: '校园卡',
-    chat: '聊天与会话记录',
-    dailyReport: '日报',
-    generalSettings: '通用设置',
-    library: '图书馆',
-    llm: 'LLM 设置',
-    mail: '邮箱与发信',
-    memory: '聊天记忆',
-    messagePreferences: '消息偏好',
-    notices: '通知与摘要',
-    notificationSettings: '通知设置',
-    plugins: '插件管理',
-    research: '旦挞与检索设置',
-    tasks: '后台任务',
-    sources: '消息来源',
-    timetable: '课表',
-    todos: '待办',
-    weather: '天气',
-    widgets: '桌面组件与独立窗口',
-    llmGenerate: '调用宿主模型生成文本'
-}
-
-type ServiceMethod<T> = Extract<keyof T, string>
-type PluginMember = {
-    [S in Exclude<keyof PluginServices, 'tasks'>]: `${S}.${ServiceMethod<PluginServices[S]>}`
-}[Exclude<keyof PluginServices, 'tasks'>]
-export type PluginMethod<T extends PluginMember> = T extends `${infer S extends keyof PluginServices}.${infer M}`
-    ? M extends keyof PluginServices[S] ? PluginServices[S][M] : never : never
-export type PluginArguments<T extends PluginMember> = Parameters<Extract<PluginMethod<T>, (...args: never[]) => unknown>>
-export type PluginReturn<T extends PluginMember> = ReturnType<Extract<PluginMethod<T>, (...args: never[]) => unknown>>
-export type PluginOperation = Exclude<PluginMember, `${string}.on${string}`>
-export type PluginEvent = Exclude<PluginMember, PluginOperation>
-
-export const pluginOverrides = [
-    'calendar.list', 'calendar.save', 'calendar.remove', 'calendar.syncExams',
-    'chat.get', 'chat.send', 'chat.retry',
-    'library.crowding', 'notices.list', 'notices.detail', 'notices.summarize',
-    'timetable.cached', 'timetable.get', 'todos.list', 'todos.save', 'todos.remove', 'weather.forecast'
-] as const satisfies readonly PluginOperation[]
-export type PluginOverride = typeof pluginOverrides[number]
-
 export const pluginBuiltinPages = ['dashboard', 'daily', 'notices', 'chat', 'mail', 'calendar', 'todos'] as const
 export const pluginBuiltinSettings = [
     'general', 'daily', 'notifications', 'account', 'messages', 'sources', 'llm', 'research', 'mail', 'about'
 ] as const
 export type BuiltinPage = typeof pluginBuiltinPages[number]
 export type BuiltinSetting = typeof pluginBuiltinSettings[number]
-export type PluginView = 'app' | 'titlebar' | `page.${BuiltinPage}` | `settings.${BuiltinSetting}`
+export const builtinSettingLabels: Record<BuiltinSetting, string> = {
+    general: '通用', daily: '日报', notifications: '通知', account: '账号', messages: '消息偏好',
+    sources: '消息来源', llm: 'LLM', research: '旦挞', mail: '邮箱', about: '关于'
+}
+export type PluginSettingRoute = `settings.${BuiltinSetting}`
+
+export function isPluginSettingRoute(value: unknown): value is PluginSettingRoute {
+    return typeof value === 'string' && pluginBuiltinSettings.some(id => value === `settings.${id}`)
+}
+
+export type PluginView = 'app' | 'titlebar' | `page.${BuiltinPage}` | PluginSettingRoute
 export const pluginViews: readonly PluginView[] = [
     'app', 'titlebar', ...pluginBuiltinPages.map(id => `page.${id}` as const),
     ...pluginBuiltinSettings.map(id => `settings.${id}` as const)
 ]
 export type PluginRoute = `page.${BuiltinPage}` | `settings.${BuiltinSetting | 'plugins'}` | `plugin.${string}`
-export type PluginSurface = PluginView | `plugin.${string}` | `widget.${string}` | 'operations'
+export type PluginSurface = PluginView | `plugin.${string}` | `widget.${string}`
 
 export const iconNames = [
     'search', 'mail', 'refresh', 'reset', 'map-pin', 'external', 'chevron', 'user', 'notices', 'calendar',
@@ -137,19 +100,25 @@ export interface PluginPageLink {
     icon: IconName
 }
 
-export interface PluginManifest {
-    hostPermissions?: string[]
-    accessPermissions?: import('./plugin-access').AccessPermission[]
+export interface PluginSettingLink {
+    route: PluginSettingRoute
+    pluginId: string
+    pluginName: string
+}
+
+export type PluginManifest = PluginManifestV2 | import('../plugin-sdk/legacy-api').LegacyManifest
+
+export interface PluginManifestV2 {
+    main?: string
+    dependencies?: Record<string, string>
     apiVersion: typeof pluginApiVersion
     id: string
     name: string
     version: string
     description?: string
-    permissions: PluginPermission[]
     views?: Partial<Record<PluginView, string>>
     pages?: PluginPage[]
     widgets?: PluginWidget[]
-    operations?: { entry: string; overrides?: PluginOverride[]; commands?: string[]; tasks?: string[] }
 }
 
 export interface PluginReadme {
@@ -159,6 +128,7 @@ export interface PluginReadme {
 }
 
 export interface InstalledPlugin {
+    error?: string
     hasReadme: boolean
     readmeMarket?: MarketEntry
     manifest: PluginManifest
@@ -178,13 +148,24 @@ export interface OpenPluginManagerEvent {
     host: boolean
 }
 
+export interface PluginLoadFailure {
+    key: string
+    id?: string
+    name: string
+    version?: string
+    reason: string
+}
+
 export interface PluginState {
+    failures?: PluginLoadFailure[]
     installed: InstalledPlugin[]
     application: string | null
     safeMode: boolean
     issues: string[]
     installedReadmes?: string[]
+    download?: PluginDownloadProgress
     openManager?: OpenPluginManagerEvent
+    navigateMain?: WidgetNavigateEvent
 }
 
 export interface MarketEntry {
@@ -195,8 +176,18 @@ export interface MarketEntry {
     author: string
 }
 
+export interface PluginUpdateInfo {
+    id: string
+    currentVersion: string
+    status: 'available' | 'latest' | 'ahead' | 'unknown' | 'unmanaged' | 'unavailable' | 'error'
+    latestVersion?: string
+    releaseUrl?: string
+    changelog?: string
+    publishedAt?: string
+    error?: string
+}
+
 export interface MarketState {
-    /** 是否配置了市场地址；未配置时 UI 不渲染市场区块，也不报错。 */
     configured: boolean
     updatedAt: string | null
     entries: MarketEntry[]
@@ -204,6 +195,10 @@ export interface MarketState {
 }
 
 export interface PluginDownloadProgress {
+    status?: 'preparing' | 'downloading' | 'installing' | 'completed' | 'cancelled' | 'failed'
+    revision?: number
+    pluginId?: string
+    expiresAt?: number
     source: 'market' | 'url'
     received: number
     total: number | null
@@ -211,36 +206,43 @@ export interface PluginDownloadProgress {
     attempts: number
 }
 
-export interface PluginStorageBridge {
-    get(pluginId: string, key: string): Promise<Result<unknown>>
+export const githubProxies: readonly string[] = [
+    'https://github.com',
+    'https://gh-proxy.org',
+    'https://v4.gh-proxy.org',
+    'https://v6.gh-proxy.org',
+    'https://cdn.gh-proxy.org'
+]
 
-    set(pluginId: string, key: string, value: unknown): Promise<Result<void>>
-
-    delete(pluginId: string, key: string): Promise<Result<void>>
-
-    clear(pluginId: string): Promise<Result<void>>
-
-    keys(pluginId: string): Promise<Result<string[]>>
+export function normalizeGithubProxy(value: unknown): string | null {
+    if (typeof value !== 'string' || value.length > 2048) return null
+    const text = value.trim()
+    if (!/^https:\/\/[^/]/i.test(text) || /[\s\\?#]/.test(text)) return null
+    try {
+        const url = new URL(text)
+        if (url.username || url.password || url.pathname.includes('://')) return null
+        return url.href.replace(/\/+$/, '')
+    } catch {
+        return null
+    }
 }
 
-export interface PluginSecretsBridge {
-    get(pluginId: string, key: string): Promise<Result<string | null>>
+export interface PluginUpdatesAPI {
+    getGithubProxy(): Promise<Result<string>>
 
-    set(pluginId: string, key: string, value: string): Promise<Result<void>>
+    testGithubProxy(proxy: string): Promise<Result<number>>
 
-    delete(pluginId: string, key: string): Promise<Result<void>>
+    setGithubProxy(proxy: string): Promise<Result<void>>
 
-    clear(pluginId: string): Promise<Result<void>>
+    checkUpdates(force?: boolean): Promise<Result<PluginUpdateInfo[]>>
 
-    keys(pluginId: string): Promise<Result<string[]>>
-}
-
-export interface PluginAccessBridge {
-    access(pluginId: string, action: string, input: unknown): Promise<Result<unknown>>
+    updatePlugin(id: string, version: string): Promise<Result<PluginState>>
 }
 
 export interface PluginManagerAPI {
-    get(startup?: boolean): Promise<Result<PluginState>>
+    get(): Promise<Result<PluginState>>
+
+    openWidget(pluginId: string, id: string): Promise<Result<WidgetState>>
 
     hasReadme(id: string): Promise<Result<boolean>>
 
@@ -276,6 +278,8 @@ export interface PluginManagerAPI {
 
     onOpenManager(callback: (options: OpenPluginManagerEvent) => void): () => void
 
+    onNavigateMain(callback: (event: WidgetNavigateEvent) => void): () => void
+
     enterSafeMode(): Promise<Result<void>>
 
     exitSafeMode(): Promise<Result<void>>
@@ -300,6 +304,7 @@ export interface PluginViewState {
     notice?: Notice | null
     mail?: MailItem | null
     pages?: PluginPageLink[]
+    settings?: PluginSettingLink[]
     openPlugins?: boolean
     managerSequence?: number
     pluginTab?: PluginManagerTab

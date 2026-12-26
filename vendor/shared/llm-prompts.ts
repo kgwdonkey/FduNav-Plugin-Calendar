@@ -6,7 +6,7 @@ export const dailyExtractPromptMaxLength = 8000
 export const dailyGenerationPromptMaxLength = 8000
 export const dailyInstructionsMaxLength = 2000
 
-export const defaultDailyExtractPrompt = '从邮件或通知中提取用户相关的活动、待办和动态。只返回 JSON 数组，字段 kind(event/todo/news)、title、date(YYYY-MM-DD)、time/end(HH:mm)、place、evidence、expiresAtDeadline。其中 evidence 必须引用原文，缺失时使用空字符串。'
+export const defaultDailyExtractPrompt = '从邮件或通知中提取用户相关的活动、待办和动态。只返回 JSON 数组，字段 kind(event/todo/news)、title、date(YYYY-MM-DD)、time/end(HH:mm)、place、evidence、expiresAtDeadline。待办的 date 和 time 分别填写截止日期和截止时间，end 留空。活动的 time 和 end 分别填写开始和结束时间。evidence 必须引用原文。未明确的日期或时间使用空字符串，不要推测。'
 export const defaultDailyGenerationPrompt = '根据给出的事项和数据生成日报。只返回 JSON 对象，字段 overview（摘要，1 ~ 3 句话）、advice，advice（元素包含 text、itemId、action）。'
 export const defaultDailyInstructions = ''
 
@@ -60,21 +60,19 @@ export function readAdditionalLlmPrompts(value: unknown): AdditionalLlmPrompts {
     const defaults = defaultAdditionalLlmPrompts()
     if (!value || typeof value !== 'object' || Array.isArray(value)) return defaults
     const input = value as Record<string, unknown>
-    for (const [field, max] of [
-        ['chatPrompt', 8000],
-        ['connectionTestPrompt', 8000],
-        ['dailyExtractPrompt', dailyExtractPromptMaxLength],
-        ['dailyGenerationPrompt', dailyGenerationPromptMaxLength],
-    ] as const) {
-        if (typeof input[field] === 'string' && input[field].trim() && input[field].length <= max) defaults[field] = input[field]
-    }
+    const prompt = (text: unknown, max: number, fallback: string) =>
+        typeof text === 'string' && text.trim() && text.length <= max ? text : fallback
+    defaults.chatPrompt = prompt(input.chatPrompt, 8000, defaultChatPrompt)
+    defaults.connectionTestPrompt = prompt(input.connectionTestPrompt, 8000, defaultConnectionTestPrompt)
+    defaults.dailyExtractPrompt = prompt(input.dailyExtractPrompt, dailyExtractPromptMaxLength, defaultDailyExtractPrompt)
+    defaults.dailyGenerationPrompt = prompt(input.dailyGenerationPrompt, dailyGenerationPromptMaxLength, defaultDailyGenerationPrompt)
     if (typeof input.dailyInstructions === 'string' && input.dailyInstructions.length <= dailyInstructionsMaxLength) {
         defaults.dailyInstructions = input.dailyInstructions
     }
     if (input.toolDescriptions && typeof input.toolDescriptions === 'object' && !Array.isArray(input.toolDescriptions)) {
         const descriptions = input.toolDescriptions as Record<string, unknown>
         for (const key of Object.keys(defaultToolDescriptions) as ChatToolName[]) {
-            const description = descriptions[key]
+            const description: unknown = Object.getOwnPropertyDescriptor(descriptions, key)?.value
             if (typeof description === 'string' && description.trim() && description.length <= 2000) defaults.toolDescriptions[key] = description
         }
     }

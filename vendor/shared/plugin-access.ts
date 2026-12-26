@@ -1,16 +1,12 @@
 export type IdentityProvider = 'fudan-uis' | 'campus-forum'
-export type AccessPermission = 'net' | 'browser' | 'capture' | IdentityProvider
-export const accessLabels: Record<AccessPermission, string> = {
-    net: '访问外部接口', browser: '打开交互网页', capture: '读取获准的网页数据',
-    'fudan-uis': '使用复旦统一身份', 'campus-forum': '使用校内社区身份'
-}
 
 export interface ExternalRequest {
     url: string
     requestId?: string
+    sessionId?: string
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD'
     headers?: Record<string, string>
-    body?: string | Record<string, unknown>
+    body?: string | Uint8Array | Record<string, unknown>
     responseType?: 'text' | 'json' | 'base64' | 'dataUrl'
     responseHeaders?: string[]
     timeoutMs?: number
@@ -49,22 +45,19 @@ export interface BrowserOptions {
     capture?: CaptureOptions
 }
 
-export interface PluginAccess {
-    net: {
-        fetch(request: ExternalRequest): Promise<{
-            status: number;
-            ok: boolean;
-            headers: Record<string, string>;
-            body: unknown
-        }>
-        abort(requestId: string): Promise<void>
-    }
-    browser: {
-        open(options: BrowserOptions): Promise<{ sessionId: string }>
-        captureResponses(sessionId: string, options: CaptureOptions): Promise<CaptureResult>
-        close(sessionId: string): Promise<void>
-    }
-    auth: {
-        getStatus(provider: IdentityProvider): Promise<{ signedIn: boolean; status: string; account?: string | null }>
-    }
+export interface MediaOpenOptions {
+    url: string
+    auth?: IdentityProvider
+}
+
+export interface MediaOpenResult {
+    src: string
+    expiresAt: number
+}
+
+export interface SessionResponse {
+    status: number
+    ok: boolean
+    headers: Record<string, string>
+    body: unknown
 }
