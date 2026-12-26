@@ -374,6 +374,12 @@
     color: var(--color-accent);
 }
 
+.desktop-calendar-task-list,
+.desktop-calendar-day-items {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 75%) rgb(255 255 255 / 12%);
+}
+
 .desktop-calendar-task-list {
     display: flex;
     flex-direction: column;
@@ -381,7 +387,6 @@
     min-height: 0;
     gap: 6px;
     overflow-y: auto;
-    scrollbar-width: thin;
 }
 
 .desktop-calendar-task {
@@ -603,7 +608,6 @@
     min-height: 0;
     gap: 2px;
     overflow-y: auto;
-    scrollbar-width: thin;
 }
 
 .desktop-calendar-event, .desktop-calendar-scheduled {
